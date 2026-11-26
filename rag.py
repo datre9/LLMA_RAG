@@ -35,6 +35,9 @@ prompt_template = """Odpovězte na otázku uživatele na základě následujíc�
 Pokud odpověď neznáte, řekněte, že ji v textu nemůžete najít.
 Odpovídejte výhradně v češtině.
 
+Historie rozhovoru:
+{chat_history}
+
 Kontext:
 {context}
 
@@ -97,6 +100,7 @@ answer_chain = (
     {
         "context": lambda x: format_docs(x["docs"]),
         "question": lambda x: x["question"],
+        "chat_history": lambda x: "(Žádná předchozí konverzace)",
     }
     | prompt
     | llm
@@ -105,18 +109,73 @@ answer_chain = (
 
 rag_chain = retrieval_chain.assign(answer=answer_chain)
 
-# Usage
-question = "Jaky je proces prevodu NKA na DKA?"
-result = rag_chain.invoke(question)
-
-print(f"\nOtázka: {question}")
-print(f"Odpověď:\n{result['answer']}")
-
-print("\nZdroje (po re-rankingu):")
-
-for d in result["docs"]:
-    print(
-        f"  - {d.metadata['source']}, "
-        f"strana {d.metadata['page']}, "
-        f"chunk {d.metadata['chunk']}"
+# Interactive chat
+def format_chat_history(history):
+    if not history:
+        return "(Žádná předchozí konverzace)"
+    return "\n".join(
+        f"Uživatel: {question}\nAsistent: {answer}"
+        for question, answer in history
     )
+
+
+def ask(question, chat_history):
+    retrieved_docs = base_retriever.invoke(question)
+    reranked_docs = rerank_documents({
+        "question": question,
+        "docs": retrieved_docs,
+    })
+
+    answer = (
+        prompt
+        | llm
+        | StrOutputParser()
+    ).invoke({
+        "context": format_docs(reranked_docs),
+        "question": question,
+        "chat_history": format_chat_history(chat_history),
+    })
+
+    return answer, reranked_docs
+
+
+def main():
+    chat_history = []
+
+    print("RAG chat připraven. Zadejte 'exit', 'quit' nebo 'konec' pro ukončení.")
+
+    while True:
+        try:
+            question = input("\nOtázka: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\nUkončuji chat.")
+            break
+
+        if not question:
+            continue
+        if question.lower() in {"exit", "quit", "konec"}:
+            print("Ukončuji chat.")
+            break
+
+        try:
+            answer, sources = ask(question, chat_history)
+        except Exception as exc:
+            print(f"Chyba při generování odpovědi: {exc}")
+            continue
+
+        print(f"\nOdpověď:\n{answer}")
+
+        if sources:
+            print("\nZdroje (po re-rankingu):")
+            for doc in sources:
+                print(
+                    f"  - {doc.metadata['source']}, "
+                    f"strana {doc.metadata['page']}, "
+                    f"chunk {doc.metadata['chunk']}"
+                )
+
+        chat_history.append((question, answer))
+
+
+if __name__ == "__main__":
+    main()
