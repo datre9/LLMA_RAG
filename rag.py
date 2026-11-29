@@ -1,13 +1,17 @@
 import json
 import re
+from collections.abc import Callable, Iterable
 from pathlib import Path
+from typing import Any
 
 from langchain_chroma import Chroma
-from langchain_community.retrievers import BM25Retriever
+from langchain_core.callbacks import CallbackManagerForRetrieverRun
 from langchain_core.documents import Document
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import PromptTemplate
+from langchain_core.retrievers import BaseRetriever
 from langchain_ollama import ChatOllama, OllamaEmbeddings
+from rank_bm25 import BM25Okapi
 from sentence_transformers import CrossEncoder
 from langchain_classic.retrievers import EnsembleRetriever
 
@@ -50,6 +54,39 @@ def czech_tokenize(text: str) -> list[str]:
     return re.findall(r"[^\W_]+", text.lower(), flags=re.UNICODE)
 
 
+class CzechBM25Retriever(BaseRetriever):
+    vectorizer: Any
+    docs: list[Document]
+    k: int = 4
+    preprocess_func: Callable[[str], list[str]]
+
+    @classmethod
+    def from_documents(
+        cls,
+        documents: Iterable[Document],
+        *,
+        preprocess_func: Callable[[str], list[str]],
+        k: int = 4,
+    ) -> "CzechBM25Retriever":
+        docs = list(documents)
+        vectorizer = BM25Okapi(
+            [preprocess_func(doc.page_content) for doc in docs]
+        )
+        return cls(
+            vectorizer=vectorizer,
+            docs=docs,
+            preprocess_func=preprocess_func,
+            k=k,
+        )
+
+    def _get_relevant_documents(
+        self, query: str, *, run_manager: CallbackManagerForRetrieverRun
+    ) -> list[Document]:
+        return self.vectorizer.get_top_n(
+            self.preprocess_func(query), self.docs, n=self.k
+        )
+
+
 chunks = load_chunks(CHUNKS_FILE)
 
 
@@ -90,11 +127,11 @@ def format_docs(docs):
 
 
 # 5. Hybrid Retriever (BM25 + Dense MMR via EnsembleRetriever)
-bm25_retriever = BM25Retriever.from_documents(
+bm25_retriever = CzechBM25Retriever.from_documents(
     chunks,
     preprocess_func=czech_tokenize,
+    k=RETRIEVER_K,
 )
-bm25_retriever.k = RETRIEVER_K
 
 dense_retriever = vector_db.as_retriever(
     search_type="mmr",
