@@ -18,7 +18,6 @@ reranker
 
 POTENCIONALNI VYLEPSENI:
 
-prepis dotazu (query rewriting) - vygenerovat nekolik podobnych (ktere vyuzivaji chat_history) a vybrat nejlepsi
 hybrid search - Czech-aware BM25
 uprava kontextoveho okna?
 grounding prompt?

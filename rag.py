@@ -76,6 +76,24 @@ Odpověď:"""
 
 prompt = PromptTemplate.from_template(prompt_template)
 
+query_rewrite_template = """Přepište aktuální uživatelskou otázku jako jednu samostatnou
+českou vyhledávací otázku vhodnou pro vyhledávání v PDF dokumentech.
+
+Použijte historii rozhovoru pouze tehdy, pokud je nutná pro pochopení
+aktuální otázky. Neodpovídejte na otázku a nepřidávejte nové informace.
+Odstraňte zájmena a doplňte podstatný kontext z historie.
+Pokud historie není potřeba, vraťte upravenou aktuální otázku.
+
+Historie rozhovoru:
+{chat_history}
+
+Aktuální otázka:
+{question}
+
+Samostatná vyhledávací otázka:"""
+
+query_rewrite_prompt = PromptTemplate.from_template(query_rewrite_template)
+
 
 def format_docs(docs):
     return "\n\n".join(
@@ -141,11 +159,48 @@ def format_chat_history(history):
     )
 
 
-def ask(question, chat_history):
-    retrieved_docs = hybrid_retriever.invoke(question)
-    reranked_docs = rerank_documents(
+def rewrite_query(question, chat_history):
+    rewritten = (
+        query_rewrite_prompt
+        | llm
+        | StrOutputParser()
+    ).invoke(
         {
             "question": question,
+            "chat_history": format_chat_history(chat_history[-6:]),
+        }
+    )
+
+    rewritten = rewritten.strip().strip('"')
+    return rewritten or question
+
+
+def deduplicate_documents(documents):
+    seen = set()
+    unique_documents = []
+
+    for doc in documents:
+        identity = (
+            doc.metadata.get("source"),
+            doc.metadata.get("page"),
+            doc.metadata.get("chunk"),
+        )
+        if identity not in seen:
+            seen.add(identity)
+            unique_documents.append(doc)
+
+    return unique_documents
+
+
+def ask(question, chat_history):
+    search_query = rewrite_query(question, chat_history)
+    print(f"Vyhledávací dotaz: {search_query}")
+
+    retrieved_docs = hybrid_retriever.invoke(search_query)
+    retrieved_docs = deduplicate_documents(retrieved_docs)
+    reranked_docs = rerank_documents(
+        {
+            "question": search_query,
             "docs": retrieved_docs,
         }
     )
