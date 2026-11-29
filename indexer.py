@@ -1,6 +1,7 @@
 from pathlib import Path
 import shutil
 import pymupdf
+import json
 
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -11,6 +12,7 @@ from langchain_chroma import Chroma
 BASE_DIR = Path(__file__).resolve().parent
 PDF_DIR = BASE_DIR / "pdfs"
 DB_DIR = BASE_DIR / "chroma_czech_db"
+CHUNKS_FILE = BASE_DIR / "chunks.jsonl"
 
 
 # 0. Delete existing database
@@ -87,5 +89,18 @@ for i in range(0, len(chunks), batch_size):
 
     print(f"Added batch {i // batch_size + 1} " f"({len(batch)} chunks)")
 
+
+# 6. Persist vector store
+with CHUNKS_FILE.open("w", encoding="utf-8") as f:
+    for c in chunks:
+        f.write(
+            json.dumps(
+                {"page_content": c.page_content, "metadata": c.metadata},
+                ensure_ascii=False,
+            )
+            + "\n"
+        )
+
+print(f"Saved {len(chunks)} chunks to {CHUNKS_FILE}")
 
 print("Indexing completed!")

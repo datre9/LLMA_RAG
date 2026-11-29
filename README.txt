@@ -6,7 +6,7 @@ pouzivaji se tyto model (pokud vam to neutahne, tak si muzete stahnout menis)
     - ollama pull bge-m3
 
 stahnout python knihovny (snad jsem na zadne nezapomel)
-    pip install langchain langchain-community langchain-ollama chromadb pypdf fontTools pymupdf sentence_transformers
+    pip install langchain langchain-community langchain-ollama chromadb pypdf fontTools pymupdf sentence_transformers rank_bm25
 
 
 JAK TO ROZJET

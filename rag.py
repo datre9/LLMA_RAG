@@ -1,25 +1,54 @@
+import json
+import re
 from pathlib import Path
 
-from langchain_ollama import OllamaEmbeddings, ChatOllama
 from langchain_chroma import Chroma
-from langchain_core.prompts import PromptTemplate
-from langchain_core.runnables import RunnablePassthrough, RunnableParallel
+from langchain_community.retrievers import BM25Retriever
+from langchain_core.documents import Document
 from langchain_core.output_parsers import StrOutputParser
+from langchain_core.prompts import PromptTemplate
+from langchain_ollama import ChatOllama, OllamaEmbeddings
 from sentence_transformers import CrossEncoder
+from langchain_classic.retrievers import EnsembleRetriever
 
 # Config
 BASE_DIR = Path(__file__).resolve().parent
 DB_DIR = BASE_DIR / "chroma_czech_db"
+CHUNKS_FILE = BASE_DIR / "chunks.jsonl"
 
 
-# 1. Embeddings
+# 1. Embeddings & Chunks
 embeddings = OllamaEmbeddings(model="bge-m3", base_url="http://localhost:11434")
 
-
-# 2. Load existing vector store
 if not DB_DIR.exists():
     raise FileNotFoundError("Vector database not found. Run indexer.py first.")
 
+if not CHUNKS_FILE.exists():
+    raise FileNotFoundError(f"{CHUNKS_FILE} not found. Run updated indexer.py first.")
+
+
+def load_chunks(path: Path) -> list[Document]:
+    loaded = []
+    with path.open("r", encoding="utf-8") as f:
+        for line in f:
+            row = json.loads(line)
+            loaded.append(
+                Document(
+                    page_content=row["page_content"],
+                    metadata=row["metadata"],
+                )
+            )
+    return loaded
+
+
+def czech_tokenize(text: str) -> list[str]:
+    return re.findall(r"[^\W_]+", text.lower(), flags=re.UNICODE)
+
+
+chunks = load_chunks(CHUNKS_FILE)
+
+
+# 2. Load existing vector store
 vector_db = Chroma(
     embedding_function=embeddings,
     persist_directory=str(DB_DIR),
@@ -55,9 +84,21 @@ def format_docs(docs):
     )
 
 
-# 5. Retriever
-base_retriever = vector_db.as_retriever(
-    search_type="mmr", search_kwargs={"k": 15, "fetch_k": 30, "lambda_mult": 0.7}
+# 5. Hybrid Retriever (BM25 + Dense MMR via EnsembleRetriever)
+bm25_retriever = BM25Retriever.from_documents(
+    chunks,
+    preprocess_func=czech_tokenize,
+)
+bm25_retriever.k = 15
+
+dense_retriever = vector_db.as_retriever(
+    search_type="mmr",
+    search_kwargs={"k": 15, "fetch_k": 30, "lambda_mult": 0.7},
+)
+
+hybrid_retriever = EnsembleRetriever(
+    retrievers=[bm25_retriever, dense_retriever],
+    weights=[0.35, 0.65],
 )
 
 
@@ -73,14 +114,13 @@ def rerank_documents(inputs):
         return []
 
     pairs = [[question, doc.page_content] for doc in retrieved_docs]
-
     scores = reranker_model.predict(pairs).tolist()
 
     scored_docs = list(zip(retrieved_docs, scores))
     scored_docs.sort(key=lambda x: x[1], reverse=True)
 
     TOP_K_FINAL = 5
-    reranked_docs = [doc for doc, score in scored_docs[:TOP_K_FINAL]]
+    reranked_docs = [doc for doc, _ in scored_docs[:TOP_K_FINAL]]
 
     for doc, score in scored_docs[:TOP_K_FINAL]:
         print(
@@ -91,25 +131,7 @@ def rerank_documents(inputs):
     return reranked_docs
 
 
-# 7. RAG chain
-retrieval_chain = RunnableParallel(
-    docs=base_retriever, question=RunnablePassthrough()
-) | RunnablePassthrough().assign(docs=lambda x: rerank_documents(x))
-
-answer_chain = (
-    {
-        "context": lambda x: format_docs(x["docs"]),
-        "question": lambda x: x["question"],
-        "chat_history": lambda x: "(Žádná předchozí konverzace)",
-    }
-    | prompt
-    | llm
-    | StrOutputParser()
-)
-
-rag_chain = retrieval_chain.assign(answer=answer_chain)
-
-# Interactive chat
+# 7. Interactive chat
 def format_chat_history(history):
     if not history:
         return "(Žádná předchozí konverzace)"
@@ -120,21 +142,25 @@ def format_chat_history(history):
 
 
 def ask(question, chat_history):
-    retrieved_docs = base_retriever.invoke(question)
-    reranked_docs = rerank_documents({
-        "question": question,
-        "docs": retrieved_docs,
-    })
+    retrieved_docs = hybrid_retriever.invoke(question)
+    reranked_docs = rerank_documents(
+        {
+            "question": question,
+            "docs": retrieved_docs,
+        }
+    )
 
     answer = (
         prompt
         | llm
         | StrOutputParser()
-    ).invoke({
-        "context": format_docs(reranked_docs),
-        "question": question,
-        "chat_history": format_chat_history(chat_history),
-    })
+    ).invoke(
+        {
+            "context": format_docs(reranked_docs),
+            "question": question,
+            "chat_history": format_chat_history(chat_history),
+        }
+    )
 
     return answer, reranked_docs
 

@@ -18,10 +18,9 @@ reranker
 
 POTENCIONALNI VYLEPSENI:
 
-vice dokumentu pro lepsi testovani?
-prepis dotazu - vygenerovat nekolik podobnych a vybrat nejlepsi
-hybrid search - sparse + dense
+prepis dotazu (query rewriting) - vygenerovat nekolik podobnych (ktere vyuzivaji chat_history) a vybrat nejlepsi
+hybrid search - Czech-aware BM25
 uprava kontextoveho okna?
 grounding prompt?
-verifikace
-momentalne spusti jen jeden dotaz a pak ukonci konverzaci -> pokracovat v konverzaci a zachovat kontext
+verifikace (vice dokumentu pro lepsi testovani?)
+lepsi prace s obrazky
