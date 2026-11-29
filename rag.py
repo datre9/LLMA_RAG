@@ -16,6 +16,11 @@ BASE_DIR = Path(__file__).resolve().parent
 DB_DIR = BASE_DIR / "chroma_czech_db"
 CHUNKS_FILE = BASE_DIR / "chunks.jsonl"
 
+# Reranker
+RETRIEVER_K = 20
+RERANK_CANDIDATES = 30
+FINAL_K = 5
+
 
 # 1. Embeddings & Chunks
 embeddings = OllamaEmbeddings(model="bge-m3", base_url="http://localhost:11434")
@@ -76,24 +81,6 @@ Odpověď:"""
 
 prompt = PromptTemplate.from_template(prompt_template)
 
-query_rewrite_template = """Přepište aktuální uživatelskou otázku jako jednu samostatnou
-českou vyhledávací otázku vhodnou pro vyhledávání v PDF dokumentech.
-
-Použijte historii rozhovoru pouze tehdy, pokud je nutná pro pochopení
-aktuální otázky. Neodpovídejte na otázku a nepřidávejte nové informace.
-Odstraňte zájmena a doplňte podstatný kontext z historie.
-Pokud historie není potřeba, vraťte upravenou aktuální otázku.
-
-Historie rozhovoru:
-{chat_history}
-
-Aktuální otázka:
-{question}
-
-Samostatná vyhledávací otázka:"""
-
-query_rewrite_prompt = PromptTemplate.from_template(query_rewrite_template)
-
 
 def format_docs(docs):
     return "\n\n".join(
@@ -107,11 +94,11 @@ bm25_retriever = BM25Retriever.from_documents(
     chunks,
     preprocess_func=czech_tokenize,
 )
-bm25_retriever.k = 15
+bm25_retriever.k = RETRIEVER_K
 
 dense_retriever = vector_db.as_retriever(
     search_type="mmr",
-    search_kwargs={"k": 15, "fetch_k": 30, "lambda_mult": 0.7},
+    search_kwargs={"k": RETRIEVER_K, "fetch_k": 40, "lambda_mult": 0.7},
 )
 
 hybrid_retriever = EnsembleRetriever(
@@ -124,6 +111,32 @@ hybrid_retriever = EnsembleRetriever(
 reranker_model = CrossEncoder("BAAI/bge-reranker-base")
 
 
+def deduplicate_documents(docs):
+    unique_docs = []
+    seen = set()
+
+    for doc in docs:
+        metadata = doc.metadata
+        identity = (
+            metadata.get("source"),
+            metadata.get("page"),
+            metadata.get("chunk"),
+        )
+
+        if identity != (None, None, None):
+            key = ("metadata", *identity)
+        else:
+            key = ("content", doc.page_content)
+
+        if key in seen:
+            continue
+
+        seen.add(key)
+        unique_docs.append(doc)
+
+    return unique_docs
+
+
 def rerank_documents(inputs):
     question = inputs["question"]
     retrieved_docs = inputs["docs"]
@@ -131,16 +144,17 @@ def rerank_documents(inputs):
     if not retrieved_docs:
         return []
 
-    pairs = [[question, doc.page_content] for doc in retrieved_docs]
+    candidate_docs = deduplicate_documents(retrieved_docs)[:RERANK_CANDIDATES]
+
+    pairs = [[question, doc.page_content] for doc in candidate_docs]
     scores = reranker_model.predict(pairs).tolist()
 
-    scored_docs = list(zip(retrieved_docs, scores))
+    scored_docs = list(zip(candidate_docs, scores))
     scored_docs.sort(key=lambda x: x[1], reverse=True)
 
-    TOP_K_FINAL = 5
-    reranked_docs = [doc for doc, _ in scored_docs[:TOP_K_FINAL]]
+    reranked_docs = [doc for doc, _ in scored_docs[:FINAL_K]]
 
-    for doc, score in scored_docs[:TOP_K_FINAL]:
+    for doc, score in scored_docs[:FINAL_K]:
         print(
             f"Reranked doc: {doc.metadata['source']}, "
             f"page {doc.metadata['page']}, score {score:.4f}"
@@ -159,48 +173,11 @@ def format_chat_history(history):
     )
 
 
-def rewrite_query(question, chat_history):
-    rewritten = (
-        query_rewrite_prompt
-        | llm
-        | StrOutputParser()
-    ).invoke(
-        {
-            "question": question,
-            "chat_history": format_chat_history(chat_history[-6:]),
-        }
-    )
-
-    rewritten = rewritten.strip().strip('"')
-    return rewritten or question
-
-
-def deduplicate_documents(documents):
-    seen = set()
-    unique_documents = []
-
-    for doc in documents:
-        identity = (
-            doc.metadata.get("source"),
-            doc.metadata.get("page"),
-            doc.metadata.get("chunk"),
-        )
-        if identity not in seen:
-            seen.add(identity)
-            unique_documents.append(doc)
-
-    return unique_documents
-
-
 def ask(question, chat_history):
-    search_query = rewrite_query(question, chat_history)
-    print(f"Vyhledávací dotaz: {search_query}")
-
-    retrieved_docs = hybrid_retriever.invoke(search_query)
-    retrieved_docs = deduplicate_documents(retrieved_docs)
+    retrieved_docs = hybrid_retriever.invoke(question)
     reranked_docs = rerank_documents(
         {
-            "question": search_query,
+            "question": question,
             "docs": retrieved_docs,
         }
     )

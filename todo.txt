@@ -6,14 +6,22 @@ zmena z pypdf na pymupdf
 
 vetsi velikost chunku
 
+hybrid search
+	dense: bge-m3
+	sparse: BM25
 
 retriever
 	mmr, vsechny useky nebudou z jednoho mista
 
 reranker
 	BAAI/bge-reranker-base
-	ohodnoti a seradi vysledky z basic retrieveru a poskytne top k
+	sparse i dence maji 20 kandidatu
+	kandidati se deduplikuji podle (source, page, chunk)
+	rerankuje 30 -> 5 nejlepsich
 
+query rewriting
+	bere otazku uzivatele i historii chatu (poslednich 6) a vytvori vyhledavaci prompt
+	odpovida uz na puvodni otazku
 
 
 POTENCIONALNI VYLEPSENI:
