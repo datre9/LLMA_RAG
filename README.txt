@@ -19,6 +19,9 @@ EVALUACE
 
 Testovací sada je v evaluation_dataset.jsonl. Každý řádek obsahuje question,
 volitelné expected_source, expected_page, expected_chunk a reference_answer.
+Otázky bez odpovědi v korpu označte jako "type":"chytak". Tyto položky se
+nepočítají do retrieval metrik ani do faithfulness/relevance a hodnotí se zvlášť
+pomocí trap_accuracy.
 Výsledky se zapisují do evaluation_results.csv.
 
 LLM-as-judge se spustí dodatečným parametrem:

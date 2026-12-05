@@ -103,7 +103,7 @@ llm = ChatOllama(model="qwen2.5", temperature=0.1, base_url="http://localhost:11
 
 # 4. Prompt & Formatting
 prompt_template = """Odpovězte na otázku uživatele na základě následujícího kontextu.
-Pokud odpověď neznáte, řekněte, že ji v textu nemůžete najít.
+Pokud se odpověď v textu nenachází nebo ji nevíte, řekněte "NEVÍM".
 Odpovídejte výhradně v češtině.
 
 Historie rozhovoru:

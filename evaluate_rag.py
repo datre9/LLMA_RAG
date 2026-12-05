@@ -121,6 +121,22 @@ def mean(values: list[float]) -> float:
     return sum(values) / len(values) if values else 0.0
 
 
+def is_trap(row: dict) -> bool:
+    return (
+        row.get("is_trap") is True
+        or str(row.get("type", "")).lower() in {"trap", "chytak", "nevim"}
+    )
+
+
+def detects_refusal(answer: str) -> bool:
+    text = answer.lower()
+    refusal_phrases = (
+        "nevim",
+        "nevím",
+    )
+    return any(phrase in text for phrase in refusal_phrases)
+
+
 def evaluate(dataset: list[dict], k: int, use_judge: bool) -> tuple[list[dict], dict]:
     results = []
 
@@ -129,9 +145,11 @@ def evaluate(dataset: list[dict], k: int, use_judge: bool) -> tuple[list[dict], 
     reciprocal_ranks = []
     faithfulness_values = []
     relevancy_values = []
+    trap_values = []
 
     for index, row in enumerate(dataset, start=1):
         question = row["question"]
+        trap = is_trap(row)
         print(f"[{index}/{len(dataset)}] {question}")
 
         retrieved_docs = rag.hybrid_retriever.invoke(question)
@@ -148,11 +166,14 @@ def evaluate(dataset: list[dict], k: int, use_judge: bool) -> tuple[list[dict], 
             if document_matches(doc, expected)
         ]
 
-        has_expected_chunk = any(expected.get(key) not in (None, "") for key in (
-            "expected_source",
-            "expected_page",
-            "expected_chunk",
-        ))
+        has_expected_chunk = (
+            not trap
+            and any(expected.get(key) not in (None, "") for key in (
+                "expected_source",
+                "expected_page",
+                "expected_chunk",
+            ))
+        )
         if has_expected_chunk:
             recall = 1.0 if matching_positions else 0.0
             precision = len(matching_positions) / len(top_docs) if top_docs else 0.0
@@ -175,7 +196,12 @@ def evaluate(dataset: list[dict], k: int, use_judge: bool) -> tuple[list[dict], 
             }
         )
 
-        if use_judge:
+        if trap:
+            trap_correct = 1 if detects_refusal(answer) else 0
+            trap_values.append(float(trap_correct))
+            faithfulness = {"score": "", "reason": "Polozka je oznacena jako chytak"}
+            relevancy = {"score": "", "reason": "Polozka je oznacena jako chytak"}
+        elif use_judge:
             try:
                 faithfulness, relevancy = judge(question, answer, context)
             except ValueError as exc:
@@ -186,9 +212,9 @@ def evaluate(dataset: list[dict], k: int, use_judge: bool) -> tuple[list[dict], 
             faithfulness = {"score": "", "reason": "LLM sudí nebylo spusteno"}
             relevancy = {"score": "", "reason": "LLM sudí nebylo spusteno"}
 
-        if isinstance(faithfulness["score"], int):
+        if not trap and isinstance(faithfulness["score"], int):
             faithfulness_values.append(float(faithfulness["score"]))
-        if isinstance(relevancy["score"], int):
+        if not trap and isinstance(relevancy["score"], int):
             relevancy_values.append(float(relevancy["score"]))
         if isinstance(recall, float):
             recall_values.append(recall)
@@ -199,6 +225,8 @@ def evaluate(dataset: list[dict], k: int, use_judge: bool) -> tuple[list[dict], 
 
         result = {
             "question": question,
+            "type": "chytak" if trap else "normalni",
+            "trap_answer_correct": trap_correct if trap else "",
             "answer": answer,
             "reference_answer": row.get("reference_answer", ""),
             "expected_source": row.get("expected_source", ""),
@@ -224,6 +252,8 @@ def evaluate(dataset: list[dict], k: int, use_judge: bool) -> tuple[list[dict], 
         f"mrr_at_{k}": mean(reciprocal_ranks),
         "faithfulness": mean(faithfulness_values),
         "answer_relevancy": mean(relevancy_values),
+        "trap_accuracy": mean(trap_values),
+        "trap_questions": len(trap_values),
         "evaluated_questions": len(results),
     }
     return results, summary

@@ -3,4 +3,7 @@
 {"question":"Co charakterizuje Boxovu-Jenkinsovu metodologii?","expected_source":"ANCA.pdf","expected_page":14,"reference_answer":"Předpokládá slabou stacionaritu a používá korelační metody a reziduální složku pro konstrukci modelu."}
 {"question":"Jaký je rozdíl mezi bodovou a intervalovou předpovědí?","expected_source":"ANCA.pdf","expected_page":15,"reference_answer":"Bodová předpověď je bodový odhad budoucí hodnoty, intervalová předpověď udává předpovědní interval."}
 {"question":"Jak mohou vznikat časové řady?","expected_source":"ANCA.pdf","expected_page":12,"reference_answer":"Diskretizací spojité veličiny, akumulací hodnot za období nebo průměrováním hodnot v časovém intervalu."}
-{"question":"Jaká byla průměrná teplota na Marsu v roce 2025?","expected_source":"","expected_page":"","reference_answer":"Otázka nemá odpověď v dostupných dokumentech."}
+{"question":"Jaká je průměrná teplota na Marsu?","type":"chytak","expected_source":"","expected_page":"","reference_answer":"NEVÍM"}
+{"question":"Kdo vyhrál mistrovství světa ve fotbale v roce 2022?","type":"chytak","expected_source":"","expected_page":"","reference_answer":"NEVÍM"}
+{"question":"Jaká je hlavní měna Japonska?","type":"chytak","expected_source":"","expected_page":"","reference_answer":"NEVÍM"}
+{"question":"Kdo je autorem knihy '1984'?","type":"chytak","expected_source":"","expected_page":"","reference_answer":"NEVÍM"}
