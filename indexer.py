@@ -29,10 +29,44 @@ if not pdf_paths:
 
 docs = []
 
+
+def build_section_map(pdf):
+    section_by_page = {}
+    outline = pdf.get_toc(simple=True)
+
+    if not outline:
+        return section_by_page
+
+    stack = {}
+
+    for level, title, page_number in sorted(outline, key=lambda item: item[2]):
+        if not 1 <= page_number <= len(pdf):
+            continue
+
+        stack[level] = title
+        for deeper_level in list(stack):
+            if deeper_level > level:
+                del stack[deeper_level]
+
+        section_path = " > ".join(
+            stack[current_level]
+            for current_level in sorted(stack)
+        )
+
+        for mapped_page in range(page_number, len(pdf) + 1):
+            section_by_page.setdefault(mapped_page, section_path)
+
+    for page_number in range(1, len(pdf) + 1):
+        section_by_page.setdefault(page_number, "Neuvedeno")
+
+    return section_by_page
+
+
 for pdf_path in pdf_paths:
     with pymupdf.open(pdf_path) as pdf:
         title = pdf.metadata.get("title") or pdf_path.stem
         total_pages = len(pdf)
+        section_by_page = build_section_map(pdf)
 
         for page in pdf:
             text = page.get_text("text", sort=True)
@@ -48,6 +82,7 @@ for pdf_path in pdf_paths:
                         "page": page.number + 1,
                         "total_pages": total_pages,
                         "title": title,
+                        "section": section_by_page.get(page.number + 1, "Neuvedeno"),
                     },
                 )
             )
@@ -66,6 +101,15 @@ for c in chunks:
     key = (c.metadata["source"], c.metadata["page"])
     counters[key] = counters.get(key, 0) + 1
     c.metadata["chunk"] = counters[key]
+
+    header = (
+        f"[Název: {c.metadata['title']} | "
+        f"Zdroj: {c.metadata['source']} | "
+        f"Strana: {c.metadata['page']}/{c.metadata['total_pages']} | "
+        f"Sekce: {c.metadata['section']} | "
+        f"Chunk: {c.metadata['chunk']}]"
+    )
+    c.page_content = f"{header}\n\n{c.page_content}"
 
 print(f"Created {len(chunks)} chunks")
 
