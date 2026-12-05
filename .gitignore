@@ -2,4 +2,5 @@
 /chroma_czech_db
 /chroma_czech_db_test
 /pdfs_test
-*.jsonl
+chunks.jsonl
+*.csv

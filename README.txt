@@ -13,3 +13,13 @@ JAK TO ROZJET
     - nejdrive spustit indexer.py -> vytvori embedingy vsech souboru ve slozce pdfs
         - staci spustit, jen kdyz se obsah slozky zmeni
     - spustit rag.py (dole si muzete zmenit otazku)
+
+EVALUACE
+    python evaluate_rag.py
+
+Testovací sada je v evaluation_dataset.jsonl. Každý řádek obsahuje question,
+volitelné expected_source, expected_page, expected_chunk a reference_answer.
+Výsledky se zapisují do evaluation_results.csv.
+
+LLM-as-judge se spustí dodatečným parametrem:
+    python evaluate_rag.py --judge
