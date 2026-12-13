@@ -13,6 +13,46 @@ DEFAULT_DATASET = BASE_DIR / "evaluation_dataset.jsonl"
 DEFAULT_OUTPUT = BASE_DIR / "evaluation_results.csv"
 
 
+def expected_chunk_ids(row: dict) -> set[tuple[str, int, int]]:
+    chunks = row.get("expected_chunks")
+    if chunks is None:
+        legacy_chunk = row.get("expected_chunk")
+        if legacy_chunk in (None, ""):
+            return set()
+        chunks = [
+            {
+                "source": row.get("expected_source"),
+                "page": row.get("expected_page"),
+                "chunk": legacy_chunk,
+            }
+        ]
+
+    if not isinstance(chunks, list):
+        raise ValueError('"expected_chunks" musi být seznam.')
+
+    chunk_ids = set()
+    for index, chunk in enumerate(chunks, start=1):
+        if not isinstance(chunk, dict):
+            raise ValueError(f"Chunk {index} musí být objekt.")
+
+        source = chunk.get("source")
+        page = chunk.get("page")
+        chunk_number = chunk.get("chunk")
+        if (
+            not isinstance(source, str)
+            or not source
+            or not isinstance(page, int)
+            or isinstance(page, bool)
+            or not isinstance(chunk_number, int)
+            or isinstance(chunk_number, bool)
+        ):
+            raise ValueError(
+                f"Chunk {index} musí obsahovat source, celočíselné page a chunk."
+            )
+        chunk_ids.add((source, page, chunk_number))
+    return chunk_ids
+
+
 def load_dataset(path: Path) -> list[dict]:
     rows = []
     with path.open("r", encoding="utf-8") as handle:
@@ -30,6 +70,13 @@ def load_dataset(path: Path) -> list[dict]:
                 raise ValueError(
                     f"Radek {line_number} musi obsahovat pole \"question\"."
                 )
+            try:
+                expected_chunk_ids(row)
+            except ValueError as exc:
+                raise ValueError(
+                    f"Neplatné označení chunků na řádku {line_number} souboru "
+                    f"{path}: {exc}"
+                ) from exc
             rows.append(row)
 
     if not rows:
@@ -37,19 +84,49 @@ def load_dataset(path: Path) -> list[dict]:
     return rows
 
 
-def document_matches(doc, expected: dict) -> bool:
-    metadata = doc.metadata
+def retrieval_metrics(
+    docs: list,
+    expected: dict,
+    *,
+    include_chunk: bool,
+) -> tuple[float | str, float | str, float | str]:
+    chunk_ids = expected_chunk_ids(expected)
+    if include_chunk:
+        target_ids = chunk_ids
+    elif chunk_ids:
+        target_ids = {(source, page) for source, page, _ in chunk_ids}
+    elif (
+        expected.get("expected_source") not in (None, "")
+        and expected.get("expected_page") not in (None, "")
+    ):
+        target_ids = {(expected["expected_source"], expected["expected_page"])}
+    else:
+        target_ids = set()
 
-    if expected.get("expected_source"):
-        if metadata.get("source") != expected["expected_source"]:
-            return False
-    if expected.get("expected_page") not in (None, ""):
-        if metadata.get("page") != expected["expected_page"]:
-            return False
-    if expected.get("expected_chunk") not in (None, ""):
-        if metadata.get("chunk") != expected["expected_chunk"]:
-            return False
-    return True
+    if not target_ids:
+        return "", "", ""
+
+    def identity(doc):
+        metadata = doc.metadata
+        if include_chunk:
+            return (
+                metadata.get("source"),
+                metadata.get("page"),
+                metadata.get("chunk"),
+            )
+        return metadata.get("source"), metadata.get("page")
+
+    doc_ids = [identity(doc) for doc in docs]
+    matching_positions = [
+        position
+        for position, doc_id in enumerate(doc_ids, start=1)
+        if doc_id in target_ids
+    ]
+    retrieved_target_ids = set(doc_ids).intersection(target_ids)
+    recall = len(retrieved_target_ids) / len(target_ids)
+    precision = len(matching_positions) / len(docs) if docs else 0.0
+    reciprocal_rank = 1.0 / matching_positions[0] if matching_positions else 0.0
+    return recall, precision, reciprocal_rank
 
 
 def parse_judge_json(text: str) -> dict:
@@ -140,9 +217,12 @@ def detects_refusal(answer: str) -> bool:
 def evaluate(dataset: list[dict], k: int, use_judge: bool) -> tuple[list[dict], dict]:
     results = []
 
-    recall_values = []
-    precision_values = []
-    reciprocal_ranks = []
+    page_recall_values = []
+    page_precision_values = []
+    page_reciprocal_ranks = []
+    chunk_recall_values = []
+    chunk_precision_values = []
+    chunk_reciprocal_ranks = []
     faithfulness_values = []
     relevancy_values = []
     trap_values = []
@@ -160,28 +240,16 @@ def evaluate(dataset: list[dict], k: int, use_judge: bool) -> tuple[list[dict], 
         top_docs = reranked_docs[:k]
         expected = row
 
-        matching_positions = [
-            position
-            for position, doc in enumerate(top_docs, start=1)
-            if document_matches(doc, expected)
-        ]
-
-        has_expected_chunk = (
-            not trap
-            and any(expected.get(key) not in (None, "") for key in (
-                "expected_source",
-                "expected_page",
-                "expected_chunk",
-            ))
-        )
-        if has_expected_chunk:
-            recall = 1.0 if matching_positions else 0.0
-            precision = len(matching_positions) / len(top_docs) if top_docs else 0.0
-            rr = 1.0 / matching_positions[0] if matching_positions else 0.0
-        else:
-            recall = ""
-            precision = ""
-            rr = ""
+        page_recall, page_precision, page_rr = retrieval_metrics(
+            top_docs,
+            expected,
+            include_chunk=False,
+        ) if not trap else ("", "", "")
+        chunk_recall, chunk_precision, chunk_rr = retrieval_metrics(
+            top_docs,
+            expected,
+            include_chunk=True,
+        ) if not trap else ("", "", "")
 
         context = rag.format_docs(top_docs)
         answer = (
@@ -216,12 +284,18 @@ def evaluate(dataset: list[dict], k: int, use_judge: bool) -> tuple[list[dict], 
             faithfulness_values.append(float(faithfulness["score"]))
         if not trap and isinstance(relevancy["score"], int):
             relevancy_values.append(float(relevancy["score"]))
-        if isinstance(recall, float):
-            recall_values.append(recall)
-        if isinstance(precision, float):
-            precision_values.append(precision)
-        if isinstance(rr, float):
-            reciprocal_ranks.append(rr)
+        if isinstance(page_recall, float):
+            page_recall_values.append(page_recall)
+        if isinstance(page_precision, float):
+            page_precision_values.append(page_precision)
+        if isinstance(page_rr, float):
+            page_reciprocal_ranks.append(page_rr)
+        if isinstance(chunk_recall, float):
+            chunk_recall_values.append(chunk_recall)
+        if isinstance(chunk_precision, float):
+            chunk_precision_values.append(chunk_precision)
+        if isinstance(chunk_rr, float):
+            chunk_reciprocal_ranks.append(chunk_rr)
 
         result = {
             "question": question,
@@ -231,14 +305,20 @@ def evaluate(dataset: list[dict], k: int, use_judge: bool) -> tuple[list[dict], 
             "reference_answer": row.get("reference_answer", ""),
             "expected_source": row.get("expected_source", ""),
             "expected_page": row.get("expected_page", ""),
-            "expected_chunk": row.get("expected_chunk", ""),
+            "expected_chunks": json.dumps(
+                row.get("expected_chunks", []),
+                ensure_ascii=False,
+            ),
             "retrieved_sources": " | ".join(
                 f"{doc.metadata.get('source')}:s.{doc.metadata.get('page')}:c.{doc.metadata.get('chunk')}"
                 for doc in top_docs
             ),
-            f"recall_at_{k}": recall,
-            f"precision_at_{k}": precision,
-            f"mrr_at_{k}": rr,
+            f"page_recall_at_{k}": page_recall,
+            f"page_precision_at_{k}": page_precision,
+            f"page_mrr_at_{k}": page_rr,
+            f"chunk_recall_at_{k}": chunk_recall,
+            f"chunk_precision_at_{k}": chunk_precision,
+            f"chunk_mrr_at_{k}": chunk_rr,
             "faithfulness": faithfulness["score"],
             "faithfulness_reason": faithfulness["reason"],
             "answer_relevancy": relevancy["score"],
@@ -247,9 +327,12 @@ def evaluate(dataset: list[dict], k: int, use_judge: bool) -> tuple[list[dict], 
         results.append(result)
 
     summary = {
-        f"recall_at_{k}": mean(recall_values),
-        f"precision_at_{k}": mean(precision_values),
-        f"mrr_at_{k}": mean(reciprocal_ranks),
+        f"page_recall_at_{k}": mean(page_recall_values),
+        f"page_precision_at_{k}": mean(page_precision_values),
+        f"page_mrr_at_{k}": mean(page_reciprocal_ranks),
+        f"chunk_recall_at_{k}": mean(chunk_recall_values),
+        f"chunk_precision_at_{k}": mean(chunk_precision_values),
+        f"chunk_mrr_at_{k}": mean(chunk_reciprocal_ranks),
         "faithfulness": mean(faithfulness_values),
         "answer_relevancy": mean(relevancy_values),
         "trap_accuracy": mean(trap_values),
