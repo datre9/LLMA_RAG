@@ -117,8 +117,8 @@ Vysledek musi obsahovat dve samostatna JSON objekty oddelena znakem |:
     return parse_judge_json(parts[0]), parse_judge_json(parts[1])
 
 
-def mean(values: list[float]) -> float:
-    return sum(values) / len(values) if values else 0.0
+def mean(values: list[float]) -> float | str:
+    return sum(values) / len(values) if values else "Nevyhodnoceno"
 
 
 def is_trap(row: dict) -> bool:

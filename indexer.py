@@ -35,33 +35,39 @@ docs = []
 
 
 def build_section_map(pdf):
-    section_by_page = {}
-    outline = pdf.get_toc(simple=True)
+    outline = sorted(
+        (
+            entry
+            for entry in pdf.get_toc(simple=True)
+            if 1 <= entry[2] <= len(pdf)
+        ),
+        key=lambda item: item[2],
+    )
 
     if not outline:
-        return section_by_page
+        return {}
 
+    section_by_page = {}
     stack = {}
-
-    for level, title, page_number in sorted(outline, key=lambda item: item[2]):
-        if not 1 <= page_number <= len(pdf):
-            continue
-
-        stack[level] = title
-        for deeper_level in list(stack):
-            if deeper_level > level:
-                del stack[deeper_level]
-
-        section_path = " > ".join(
-            stack[current_level]
-            for current_level in sorted(stack)
-        )
-
-        for mapped_page in range(page_number, len(pdf) + 1):
-            section_by_page.setdefault(mapped_page, section_path)
+    outline_index = 0
 
     for page_number in range(1, len(pdf) + 1):
-        section_by_page.setdefault(page_number, "Neuvedeno")
+        while (
+            outline_index < len(outline)
+            and outline[outline_index][2] <= page_number
+        ):
+            level, title, _ = outline[outline_index]
+            stack[level] = title
+            for deeper_level in list(stack):
+                if deeper_level > level:
+                    del stack[deeper_level]
+            outline_index += 1
+
+        section_by_page[page_number] = (
+            " > ".join(stack[level] for level in sorted(stack))
+            if stack
+            else "Neuvedeno"
+        )
 
     return section_by_page
 
