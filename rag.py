@@ -24,6 +24,9 @@ CHUNKS_FILE = BASE_DIR / "chunks.jsonl"
 RETRIEVER_K = 20
 RERANK_CANDIDATES = 30
 FINAL_K = 5
+MAX_HISTORY_TURNS = 3
+MAX_HISTORY_CHARS = 2000
+MAX_HISTORY_ITEM_CHARS = 800
 
 
 # 1. Embeddings & Chunks
@@ -118,6 +121,25 @@ Odpověď:"""
 
 prompt = PromptTemplate.from_template(prompt_template)
 
+rewrite_prompt = PromptTemplate.from_template(
+    """Z historie a poslední otázky vytvoř samostatný dotaz pro vyhledávání
+v dokumentech. Pokud otázka navazuje na historii, doplň potřebný kontext.
+Pokud je nezávislá, ponech její význam beze změny. Zachovej přesně jména,
+čísla, kódy a odkazy na paragrafy. Na otázku neodpovídej.
+Vrať pouze výsledný dotaz v češtině.
+
+<historie>
+{chat_history}
+</historie>
+
+<posledni_otazka>
+{question}
+</posledni_otazka>
+
+Samostatný dotaz:"""
+)
+rewrite_chain = rewrite_prompt | llm | StrOutputParser()
+
 
 def format_docs(docs):
     return "\n\n".join(
@@ -204,14 +226,56 @@ def rerank_documents(inputs):
 def format_chat_history(history):
     if not history:
         return "(Žádná předchozí konverzace)"
+
+    turns = [
+        (
+            question[:MAX_HISTORY_ITEM_CHARS],
+            answer[:MAX_HISTORY_ITEM_CHARS],
+        )
+        for question, answer in history[-MAX_HISTORY_TURNS:]
+    ]
+
+    while len(turns) > 1:
+        formatted = "\n".join(
+            f"Uživatel: {question}\nAsistent: {answer}"
+            for question, answer in turns
+        )
+        if len(formatted) <= MAX_HISTORY_CHARS:
+            break
+        turns.pop(0)
+
     return "\n".join(
         f"Uživatel: {question}\nAsistent: {answer}"
-        for question, answer in history
+        for question, answer in turns
     )
 
 
 def ask(question, chat_history):
-    retrieved_docs = hybrid_retriever.invoke(question)
+    history_text = format_chat_history(chat_history)
+    search_query = question
+
+    if chat_history:
+        search_query = rewrite_chain.invoke(
+            {
+                "chat_history": history_text,
+                "question": question,
+            }
+        ).strip()
+        if not search_query:
+            raise ValueError("Přepis dotazu pro vyhledávání je prázdný.")
+
+    queries = list(dict.fromkeys([question, search_query]))
+    retrieved_by_query = [
+        hybrid_retriever.invoke(query)
+        for query in queries
+    ]
+    retrieved_docs = [
+        docs[rank]
+        for rank in range(max(map(len, retrieved_by_query), default=0))
+        for docs in retrieved_by_query
+        if rank < len(docs)
+    ]
+
     reranked_docs = rerank_documents(
         {
             "question": question,
@@ -227,7 +291,7 @@ def ask(question, chat_history):
         {
             "context": format_docs(reranked_docs),
             "question": question,
-            "chat_history": format_chat_history(chat_history),
+            "chat_history": history_text,
         }
     )
 
