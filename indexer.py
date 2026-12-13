@@ -7,12 +7,16 @@ from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_ollama import OllamaEmbeddings
 from langchain_chroma import Chroma
+from transformers import AutoTokenizer
 
 # Config
 BASE_DIR = Path(__file__).resolve().parent
 PDF_DIR = BASE_DIR / "pdfs"
 DB_DIR = BASE_DIR / "chroma_czech_db"
 CHUNKS_FILE = BASE_DIR / "chunks.jsonl"
+CHUNK_SIZE_TOKENS = 400
+CHUNK_OVERLAP_TOKENS = 50
+EMBEDDING_MODEL = "BAAI/bge-m3"
 
 
 # 0. Delete existing database
@@ -91,7 +95,20 @@ print(f"Loaded {len(docs)} pages from {len(pdf_paths)} PDF(s)")
 
 
 # 2. Split text
-text_splitter = RecursiveCharacterTextSplitter(chunk_size=1500, chunk_overlap=200)
+tokenizer = AutoTokenizer.from_pretrained(
+    EMBEDDING_MODEL,
+    local_files_only=True,
+)
+
+def count_tokens(text: str) -> int:
+    return len(tokenizer.encode(text, add_special_tokens=False))
+
+
+text_splitter = RecursiveCharacterTextSplitter(
+    chunk_size=CHUNK_SIZE_TOKENS,
+    chunk_overlap=CHUNK_OVERLAP_TOKENS,
+    length_function=count_tokens,
+)
 
 chunks = text_splitter.split_documents(docs)
 
