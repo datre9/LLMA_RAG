@@ -276,12 +276,7 @@ def ask(question, chat_history):
         if rank < len(docs)
     ]
 
-    reranked_docs = rerank_documents(
-        {
-            "question": question,
-            "docs": retrieved_docs,
-        }
-    )
+    reranked_docs = rerank_documents({"question": search_query, "docs": retrieved_docs})
 
     answer = (
         prompt
