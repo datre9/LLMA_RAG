@@ -170,7 +170,7 @@ hybrid_retriever = EnsembleRetriever(
 
 
 # 6. Reranker
-reranker_model = CrossEncoder("BAAI/bge-reranker-v2-m3", max_length=1024)
+reranker_model = CrossEncoder("BAAI/bge-reranker-base")
 
 
 def deduplicate_documents(docs):
