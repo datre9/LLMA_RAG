@@ -159,7 +159,7 @@ bm25_retriever = CzechBM25Retriever.from_documents(
 )
 
 dense_retriever = vector_db.as_retriever(
-    search_type="mmr",
+    search_type="similarity",
     search_kwargs={"k": RETRIEVER_K, "fetch_k": 40, "lambda_mult": 0.7},
 )
 
