@@ -27,6 +27,7 @@ FINAL_K = 5
 MAX_HISTORY_TURNS = 3
 MAX_HISTORY_CHARS = 2000
 MAX_HISTORY_ITEM_CHARS = 800
+MIN_SCORE = 0.1
 
 
 # 1. Embeddings & Chunks
@@ -213,6 +214,7 @@ def rerank_documents(inputs):
     scores = reranker_model.predict(pairs).tolist()
 
     scored_docs = list(zip(candidate_docs, scores))
+    scored_docs = [(d, s) for d, s in scored_docs if s >= MIN_SCORE]
     scored_docs.sort(key=lambda x: x[1], reverse=True)
 
     reranked_docs = [doc for doc, _ in scored_docs[:FINAL_K]]
@@ -281,6 +283,8 @@ def ask(question, chat_history):
     ]
 
     reranked_docs = rerank_documents({"question": search_query, "docs": retrieved_docs})
+    if not reranked_docs:
+        return "NEVÍM", []
 
     answer = answer_chain.invoke(
         {
