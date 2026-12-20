@@ -127,10 +127,7 @@ for c in chunks:
 
     header = (
         f"[Název: {c.metadata['title']} | "
-        f"Zdroj: {c.metadata['source']} | "
-        f"Strana: {c.metadata['page']}/{c.metadata['total_pages']} | "
         f"Sekce: {c.metadata['section']} | "
-        f"Chunk: {c.metadata['chunk']}]"
     )
     c.page_content = f"{header}\n\n{c.page_content}"
 
