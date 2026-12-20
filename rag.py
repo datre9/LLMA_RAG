@@ -101,7 +101,7 @@ vector_db = Chroma(
 
 
 # 3. LLM
-llm = ChatOllama(model="qwen2.5", temperature=0.1, base_url="http://localhost:11434")
+llm = ChatOllama(model="qwen2.5", temperature=0.0, base_url="http://localhost:11434")
 
 
 # 4. Prompt & Formatting
