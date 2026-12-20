@@ -195,6 +195,8 @@ def deduplicate_documents(docs):
 
     return unique_docs
 
+def strip_header(text: str) -> str:
+    return text.split("\n\n", 1)[1] if text.startswith("[Název:") else text
 
 def rerank_documents(inputs):
     question = inputs["question"]
@@ -205,7 +207,7 @@ def rerank_documents(inputs):
 
     candidate_docs = deduplicate_documents(retrieved_docs)[:RERANK_CANDIDATES]
 
-    pairs = [[question, doc.page_content] for doc in candidate_docs]
+    pairs = [[question, strip_header(doc.page_content)] for doc in candidate_docs]
     scores = reranker_model.predict(pairs).tolist()
 
     scored_docs = list(zip(candidate_docs, scores))
