@@ -140,6 +140,8 @@ Samostatný dotaz:"""
 )
 rewrite_chain = rewrite_prompt | llm | StrOutputParser()
 
+answer_chain = prompt | llm | StrOutputParser()
+
 
 def format_docs(docs):
     return "\n\n".join(
@@ -280,11 +282,7 @@ def ask(question, chat_history):
 
     reranked_docs = rerank_documents({"question": search_query, "docs": retrieved_docs})
 
-    answer = (
-        prompt
-        | llm
-        | StrOutputParser()
-    ).invoke(
+    answer = answer_chain.invoke(
         {
             "context": format_docs(reranked_docs),
             "question": question,
