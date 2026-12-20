@@ -125,10 +125,7 @@ for c in chunks:
     counters[key] = counters.get(key, 0) + 1
     c.metadata["chunk"] = counters[key]
 
-    header = (
-        f"[Název: {c.metadata['title']} | "
-        f"Sekce: {c.metadata['section']} | "
-    )
+    header = f"[Název: {c.metadata['title']} | Sekce: {c.metadata['section']}]"
     c.page_content = f"{header}\n\n{c.page_content}"
 
 print(f"Created {len(chunks)} chunks")
