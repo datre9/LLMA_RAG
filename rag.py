@@ -54,7 +54,7 @@ def load_chunks(path: Path) -> list[Document]:
 
 
 def czech_tokenize(text: str) -> list[str]:
-    return re.findall(r"[^\W_]+", text.lower(), flags=re.UNICODE)
+    return [t[:6] for t in re.findall(r"[^\W_]+", text.lower())]
 
 
 class CzechBM25Retriever(BaseRetriever):
