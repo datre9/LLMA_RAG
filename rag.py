@@ -151,7 +151,7 @@ def format_docs(docs):
     )
 
 
-# 5. Hybrid Retriever (BM25 + Dense MMR via EnsembleRetriever)
+# 5. Hybrid Retriever (BM25 + Dense similarity via EnsembleRetriever)
 bm25_retriever = CzechBM25Retriever.from_documents(
     chunks,
     preprocess_func=czech_tokenize,
@@ -160,7 +160,7 @@ bm25_retriever = CzechBM25Retriever.from_documents(
 
 dense_retriever = vector_db.as_retriever(
     search_type="similarity",
-    search_kwargs={"k": RETRIEVER_K, "fetch_k": 40, "lambda_mult": 0.7},
+    search_kwargs={"k": RETRIEVER_K},
 )
 
 hybrid_retriever = EnsembleRetriever(
